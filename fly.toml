@@ -1,0 +1,41 @@
+# Open Design daemon — Creative Ops "Creative Suite" embed.
+#
+# This file defines the shared IMAGE and the smoke-test app. In production,
+# Creative Ops provisions one Machine + one Volume per agency from this image
+# via the Fly Machines API (see the Phase B provisioning job) — it is not
+# deployed once-per-agency by hand.
+app = "creative-ops-design"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  OD_HOST = "0.0.0.0"
+  OD_PORT = "7456"
+  OD_DATA_DIR = "/data/.od"
+  # Per-agency values — OD_SHARED_SECRET, OD_FRAME_ANCESTORS, OD_PUBLIC_ORIGIN —
+  # are set per Machine at provisioning time. Never set model provider keys
+  # (OD_OPENAI_API_KEY / OD_FAL_KEY); model calls route through the Creative
+  # Ops metering proxy.
+
+[[mounts]]
+  source = "od_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 7456
+  force_https = true
+  # Scale-to-zero for cost. "suspend" resumes faster than "stop" (memory
+  # snapshot); fall back to "stop" if the org/plan does not support suspend.
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  # /api/health is exempt from the OD_SHARED_SECRET gate, so this probe works.
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/api/health"

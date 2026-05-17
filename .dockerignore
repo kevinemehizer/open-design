@@ -1,0 +1,12 @@
+**/node_modules
+.git
+.gitignore
+**/.od
+.od
+*.log
+apps/web/out
+apps/web/.next
+apps/daemon/dist
+apps/desktop/dist
+apps/desktop/out
+**/.DS_Store
