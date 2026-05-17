@@ -474,6 +474,24 @@ export async function startServer({ port = 7456, host = '127.0.0.1', returnServe
   let resolvedPort = port;
   const app = express();
   app.use(express.json({ limit: '4mb' }));
+
+  // ---- Embed framing policy (Creative Ops integration) ----------------------
+  //
+  // When OD_FRAME_ANCESTORS is set, restrict which origins may iframe the
+  // daemon to the configured Creative Ops origin(s). `frame-ancestors` is the
+  // modern replacement for X-Frame-Options and accepts a space-separated
+  // list. Unset = local desktop mode, no header emitted.
+  const OD_FRAME_ANCESTORS = process.env.OD_FRAME_ANCESTORS || '';
+  if (OD_FRAME_ANCESTORS) {
+    app.use((_req, res, next) => {
+      res.setHeader(
+        'Content-Security-Policy',
+        `frame-ancestors ${OD_FRAME_ANCESTORS}`,
+      );
+      next();
+    });
+  }
+
   const db = openDatabase(PROJECT_ROOT, { dataDir: RUNTIME_DATA_DIR });
 
   if (process.env.OD_CODEX_DISABLE_PLUGINS === '1') {
@@ -2379,6 +2397,19 @@ function isLocalSameOrigin(req, port) {
     `http://localhost:${port}`,
     `http://[::1]:${port}`,
   ]);
+  // Hosted mode: the daemon is served from a public origin (the iframe
+  // document loads from it), so same-origin requests carry that host/origin
+  // rather than loopback. OD_PUBLIC_ORIGIN is set per-machine at provisioning.
+  const publicOrigin = process.env.OD_PUBLIC_ORIGIN;
+  if (publicOrigin) {
+    try {
+      const u = new URL(publicOrigin);
+      allowedHosts.add(u.host);
+      allowedOrigins.add(u.origin);
+    } catch {
+      /* ignore a malformed OD_PUBLIC_ORIGIN */
+    }
+  }
   const host = String(req.headers.host || '');
   if (!allowedHosts.has(host)) return false;
   const origin = req.headers.origin;
