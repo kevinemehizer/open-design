@@ -2,7 +2,7 @@
 import express from 'express';
 import multer from 'multer';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -487,6 +487,32 @@ export async function startServer({ port = 7456, host = '127.0.0.1', returnServe
 
   if (fs.existsSync(STATIC_DIR)) {
     app.use(express.static(STATIC_DIR));
+  }
+
+  // ---- Transport auth gate (Creative Ops integration) -----------------------
+  //
+  // When OD_SHARED_SECRET is set the daemon is network-reachable (hosted
+  // mode), so every /api/* call must prove it originates from the Creative
+  // Ops backend by carrying the shared secret. Unset = local-first desktop
+  // mode, gate is a no-op so local behavior is unchanged.
+  //
+  // This is the TRANSPORT layer only ("is this the Creative Ops backend").
+  // Per-user identity (the embedded browser session) is a separate layer
+  // added later as a signed SSO token + session cookie. /api/health is
+  // exempt so the platform load balancer can probe an unauthenticated path.
+  const OD_SHARED_SECRET = process.env.OD_SHARED_SECRET || '';
+  if (OD_SHARED_SECRET) {
+    app.use('/api', (req, res, next) => {
+      if (req.path === '/health') return next();
+      const authz = String(req.headers.authorization || '');
+      const presented = authz.startsWith('Bearer ')
+        ? authz.slice(7)
+        : String(req.headers['x-od-secret'] || '');
+      if (presented && timingSafeEqualStr(presented, OD_SHARED_SECRET)) {
+        return next();
+      }
+      res.status(401).json({ error: 'unauthorized' });
+    });
   }
 
   app.get('/api/health', async (_req, res) => {
@@ -2331,6 +2357,15 @@ function escapeHtml(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// Constant-time string comparison for secret checks. timingSafeEqual throws
+// on length mismatch, so guard that first (the length itself is not secret).
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
 }
 
 function isLocalSameOrigin(req, port) {
