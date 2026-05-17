@@ -60,12 +60,18 @@ if (first && SUBCOMMAND_MAP[first]) {
 
 // Default: daemon mode.
 let port = Number(process.env.OD_PORT) || 7456;
+// Bind host. Defaults to loopback for the local-first desktop use case;
+// hosted deployments (Creative Ops embed) set OD_HOST=0.0.0.0 so the daemon
+// is reachable inside its container.
+let host = process.env.OD_HOST || '127.0.0.1';
 let open = true;
 
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '-p' || a === '--port') {
     port = Number(argv[++i]);
+  } else if (a === '--host') {
+    host = argv[++i];
   } else if (a === '--no-open') {
     open = false;
   } else if (a === '-h' || a === '--help') {
@@ -74,7 +80,7 @@ for (let i = 0; i < argv.length; i++) {
   }
 }
 
-startServer({ port }).then(url => {
+startServer({ port, host }).then(url => {
   console.log(`[od] listening on ${url}`);
   if (open) {
     const opener = process.platform === 'darwin' ? 'open'

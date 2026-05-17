@@ -470,7 +470,7 @@ export function createSseResponse(res, { keepAliveIntervalMs = SSE_KEEPALIVE_INT
   };
 }
 
-export async function startServer({ port = 7456, returnServer = false } = {}) {
+export async function startServer({ port = 7456, host = '127.0.0.1', returnServer = false } = {}) {
   let resolvedPort = port;
   const app = express();
   app.use(express.json({ limit: '4mb' }));
@@ -2294,11 +2294,14 @@ export async function startServer({ port = 7456, returnServer = false } = {}) {
   }
 
   return new Promise((resolve) => {
-    const server = app.listen(port, '127.0.0.1', () => {
+    const server = app.listen(port, host, () => {
       const address = server.address();
       const actualPort = typeof address === 'object' && address ? address.port : port;
       resolvedPort = actualPort;
-      const url = `http://127.0.0.1:${actualPort}`;
+      // A wildcard bind (0.0.0.0 / ::) is not a browseable host — report
+      // loopback so the `--open` path and logs stay usable.
+      const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+      const url = `http://${displayHost}:${actualPort}`;
       resolve(returnServer ? { url, server } : url);
     });
   });
